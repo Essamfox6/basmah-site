@@ -1,0 +1,54 @@
+name: Deploy site
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble site
+        run: |
+          set -e
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          mkdir -p site
+          cp index.html site/
+          cat data/data/img-*.b64 | base64 -d | tar xz -C site
+          cat > ids.txt <<'LIST'
+          koora 1V9h8zPo2XaURT3lm3Bx11hfVfMKCByvk
+          clothes 14IiQJAy1Y3wuSPllbvRD-dxZaGv_qXQm
+          sweets 1QUVHTdWsPmC3ywy6E241-h6y5FT6bBut
+          rest1 1t12ryj4axl-XXcxVq-0fBHntOe7Z2SSq
+          rest2 1SUPyAKLDf4cXUP6VQhmRRpg0R2nVb-kH
+          coffee1 1P_vHrW_qkEEGFvdHaaRWZY4z1CFRPAAo
+          coffee2 1s04J2QFzA7vsZVWCpX9_ypOXB2gSVO3X
+          LIST
+          while read name id; do
+            curl -sL "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t" -o "$name.src"
+            ffmpeg -y -loglevel error -i "$name.src" -t 20 -vf "scale='if(gt(iw,ih),-2,480)':'if(gt(iw,ih),480,-2)',fps=24" -c:v libx264 -preset veryfast -crf 29 -maxrate 900k -bufsize 1800k -pix_fmt yuv420p -c:a aac -b:a 64k -movflags +faststart "site/$name.mp4"
+            ffmpeg -y -loglevel error -ss 1 -i "site/$name.mp4" -frames:v 1 -q:v 4 "site/$name.jpg"
+            rm -f "$name.src"
+          done < ids.txt
+          touch site/.nojekyll
+          ls -la site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
